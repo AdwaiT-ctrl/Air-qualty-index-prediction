@@ -1,4 +1,7 @@
-import os
+"""Convert complete, ordered annual hourly files into daily PM2.5 values."""
+
+from calendar import isleap
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -6,38 +9,34 @@ import pandas as pd
 
 class AqiPreprocessing:
     def preprocess(self, filenames: list) -> dict:
-        yearly_dict = {}
+        daily = {}
         for name in filenames:
-            print(f"Preprocessing {name}")
-            day_average_list = []
-            for rows in pd.read_csv(name, chunksize=24):
-                day_total = 0
-                day_data = []
-                df = pd.DataFrame(data=rows)
-                for index, row in df.iterrows():
-                    day_data.append(row['PM2.5'])
-                hour_count = 0
-                for val in day_data:
-                    if type(val) is float or type(val) is int:
-                        day_total = day_total + val
-                        hour_count = hour_count + 1
-                    elif type(val) is str:
-                        val = val.strip()
-                        if val != 'NoData' and val != 'PwrFail' and val != '---' and val != 'InVld':
-                            temp = float(val)
-                            day_total = day_total + temp
-                            hour_count = hour_count + 1
-                day_avg = (day_total / hour_count) if (day_total > 0) else 0
-                day_average_list.append(day_avg)
-                yearly_dict[name] = day_average_list
-        return yearly_dict
+            year = int(Path(name).stem.removeprefix("aqi"))
+            hours = pd.read_csv(name)
+            expected = pd.date_range(
+                f"{year}-01-01", periods=24 * (365 + isleap(year)), freq="h"
+            )
+            if len(hours) != len(expected):
+                raise ValueError(f"{name} must contain one row per hour in {year}")
+            if "Date" in hours:
+                timestamps = pd.to_datetime(hours["Date"], errors="raise")
+                if not timestamps.dt.normalize().eq(expected.normalize()).all():
+                    raise ValueError(f"Dates out of sequence in {name}")
+            readings = pd.to_numeric(hours["PM2.5"], errors="coerce")
+            readings = readings.where(np.isfinite(readings) & (readings >= 0))
+            daily[name] = readings.groupby(expected.normalize()).mean().tolist()
+        return daily
 
     def clean_combined_data(self, combined_data: pd.DataFrame) -> pd.DataFrame:
-        combined_data = combined_data.replace('', np.nan)
-        combined_data.dropna(how='any', inplace=True)
-        return combined_data
+        numeric = combined_data.apply(pd.to_numeric, errors="coerce")
+        cleaned = numeric.replace([np.inf, -np.inf], np.nan).dropna()
+        if cleaned.empty:
+            raise ValueError("No complete weather and PM2.5 rows")
+        return cleaned
 
-    def save_combined_data(self, combined_data: pd.DataFrame, folder_name: str, file_name: str) -> None:
-        if not os.path.exists(folder_name):
-            os.makedirs(folder_name)
-        combined_data.to_csv(f'{folder_name}/{file_name}', index=None)
+    def save_combined_data(
+        self, combined_data: pd.DataFrame, folder_name: str, file_name: str
+    ) -> None:
+        folder = Path(folder_name)
+        folder.mkdir(exist_ok=True, parents=True)
+        combined_data.to_csv(folder / file_name, index=False)

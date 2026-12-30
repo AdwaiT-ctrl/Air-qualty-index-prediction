@@ -1,57 +1,73 @@
-import os
-import sys
+"""Read daily weather by column name, checking calendar coverage before joining."""
+
+from calendar import monthrange
+from pathlib import Path
 
 import pandas as pd
 import requests
 from bs4 import BeautifulSoup
 
+from pm25 import FEATURES
+
+
+def parse_month(html: bytes, year: int, month: int) -> pd.DataFrame:
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.select_one("table.medias.mensuales.numspan")
+    if table is None:
+        raise ValueError(f"Missing daily weather table for {year}-{month:02}")
+    rows = [
+        [cell.get_text(strip=True) for cell in row.select("th,td")]
+        for row in table.select("tr")
+    ]
+    if not rows or not set(FEATURES).issubset(rows[0]):
+        raise ValueError("Weather table columns changed")
+    values = [row for row in rows[1:] if row and row[0].isdigit()]
+    dates = pd.date_range(f"{year}-{month:02}-01", periods=monthrange(year, month)[1])
+    if [int(row[0]) for row in values] != dates.day.tolist() or any(
+        len(row) != len(rows[0]) for row in values
+    ):
+        raise ValueError(f"Incomplete weather calendar for {year}-{month:02}")
+    return pd.DataFrame(values, columns=rows[0], index=dates)[FEATURES]
+
 
 class WebScrapper:
     def retrieve_html_for_years(self, years_range: list) -> None:
         for year in years_range:
-            for month in range(1, 13):  # loop over 1 to 12 as month numbers
-                url = f'http://en.tutiempo.net/climate/{month:02d}-{year}/ws-432950.html'
-                texts = requests.get(url)
-                texts.encoding = 'utf-8'
-                folder_name = f"data/html_data/{year}"
-                if not os.path.exists(folder_name):
-                    os.makedirs(folder_name)
-                print(f"Saving {month}-{year}.html")
-                with open(f'{folder_name}/{month}-{year}.html', "wb") as output:
-                    output.write(texts.content)
-                sys.stdout.flush()
+            folder = Path("data/html_data") / str(year)
+            folder.mkdir(parents=True, exist_ok=True)
+            for month in range(1, 13):
+                url = (
+                    f"https://en.tutiempo.net/climate/{month:02}-{year}/ws-432950.html"
+                )
+                response = requests.get(url, timeout=(5, 20))
+                response.raise_for_status()
+                parse_month(response.content, year, month)
+                (folder / f"{month}-{year}.html").write_bytes(response.content)
 
     def parse_html_for_years(self, years_range: list) -> pd.DataFrame:
-        final_data_df = pd.DataFrame()
-        for year in years_range:
-            for month in range(1, 13):
-                file_html = open(f'data/html_data/{year}/{month}-{year}.html', 'rb')
-                plain_text = file_html.read()
+        return pd.concat(
+            [
+                parse_month(
+                    Path(f"data/html_data/{year}/{month}-{year}.html").read_bytes(),
+                    year,
+                    month,
+                )
+                for year in years_range
+                for month in range(1, 13)
+            ]
+        )
 
-                final_data = []
-                soup = BeautifulSoup(plain_text, "lxml")
-                for table in soup.findAll('table', {'class': 'medias mensuales numspan'}):
-                    for tr in table:
-                        temp_data = []
-                        for td in tr:
-                            text = td.get_text()
-                            temp_data.append(text)
-                        final_data.append(temp_data)
-
-                # skip header rows and 2 footer rows
-                monthly_data_df = pd.DataFrame(final_data[1:len(final_data) - 2], columns=final_data[0])
-                # drop unnecessary columns
-                col_idx_to_drop = [0, 4, 10, 11, 12, 13, 14]
-                for col in reversed(col_idx_to_drop):
-                    monthly_data_df.drop(monthly_data_df.columns[col], axis=1, inplace=True)
-                final_data_df = final_data_df.append(monthly_data_df)
-        final_data_df.reset_index(inplace=True, drop=True)
-        return final_data_df
-
-    def combine_features_with_target(self, features: pd.DataFrame, yearly_dict: dict) -> pd.DataFrame:
-        pm_2_5_data = []
-        for year in yearly_dict.keys():
-            for idx, rows in enumerate(yearly_dict[year]):
-                pm_2_5_data.append(yearly_dict[year][idx])
-        features['PM_2_5'] = pm_2_5_data
-        return features
+    def combine_features_with_target(
+        self, features: pd.DataFrame, yearly_dict: dict
+    ) -> pd.DataFrame:
+        parts = []
+        for name, values in yearly_dict.items():
+            year = int(Path(name).stem.removeprefix("aqi"))
+            dates = pd.date_range(f"{year}-01-01", f"{year}-12-31")
+            parts.append(pd.Series(values, index=dates))
+        target = pd.concat(parts, verify_integrity=True)
+        if not features.index.is_unique or not features.index.sort_values().equals(
+            target.index.sort_values()
+        ):
+            raise ValueError("Weather dates and daily PM2.5 dates differ")
+        return features.assign(PM_2_5=target).sort_index()
