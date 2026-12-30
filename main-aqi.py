@@ -21,7 +21,7 @@ def run_aqi_preprocessing(years_list: list, ap: AqiPreprocessing) -> dict:
     filename_list = [common_filename.format(year) for year in years_list]
     yearly_dict = ap.preprocess(filename_list)
     for year in yearly_dict.keys():
-        plt.plot(range(0, 365), yearly_dict[year], label=year)
+        plt.plot(yearly_dict[year], label=year)
     plt.xlabel('Day')
     plt.ylabel('PM 2.5')
     plt.legend(loc='upper right')

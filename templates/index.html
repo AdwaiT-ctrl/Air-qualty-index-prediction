@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily PM2.5 estimator</title>
+<style>
+body {margin:0; background:#edf3f3; color:#152d39; font: 1rem/1.5 system-ui}
+main {max-width:42rem; margin:5vh auto; padding:2rem; background:white; border-top:5px solid #007968}
+h1 {line-height:1.15}
+label {display:grid; gap:.3rem}
+fieldset {display:grid; gap:1rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); padding:0; border:0}
+input, button {font:inherit; padding:.6rem; border:1px solid #637883; border-radius:.3rem; min-width:0}
+button {margin-top:1rem; background:#006858; color:white; cursor:pointer}
+output {display:block; font-size:1.2rem; margin-top:1rem}
+</style>
+<main>
+<h1>Daily PM2.5 estimator</h1>
+<p>Enter weather summaries for a single day. The estimate represents fine particulate concentration, separate from the air quality index.</p>
+{% if not ready %}<p role="alert">No trained model is available. Train a model and restart the service to enable estimates.</p>{% endif %}
+{% set labels = ['Mean temperature (°C)', 'Maximum temperature (°C)', 'Minimum temperature (°C)', 'Humidity (%)', 'Precipitation (mm)', 'Visibility (km)', 'Average wind speed (km/h)', 'Maximum wind speed (km/h)'] %}
+<form>
+<fieldset {% if not ready %}disabled{% endif %}>
+{% for key in features %}
+<label>{{ labels[loop.index0] }}<input type="number" step="any" name="{{ key }}" required></label>
+{% endfor %}
+<button>Estimate PM2.5</button>
+</fieldset>
+</form>
+<output aria-live="polite"></output>
+</main>
+<script>
+const form = document.querySelector('form');
+const output = document.querySelector('output');
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const data = Object.fromEntries(Array.from(new FormData(form), ([k,v]) => [k,Number(v)]));
+  form.querySelector('button').disabled = true;
+  output.textContent = 'Calculating…';
+  try {
+    const response = await fetch('/v1/predict', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+    const result = await response.json();
+    output.textContent = response.ok ? 'Estimated PM2.5  ' + result.pm2_5.toFixed(1) : result.error;
+  } catch {
+    output.textContent = 'The service is unavailable. Try again later.';
+  } finally {
+    form.querySelector('button').disabled = false;
+  }
+});
+</script>
+</html>
