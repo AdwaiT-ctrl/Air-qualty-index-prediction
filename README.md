@@ -1,6 +1,8 @@
 # Estimating daily PM2.5 from weather
 
-Can weather measurements explain daily particulate pollution? This project compares six families of regression models using temperature, humidity, precipitation, visibility and wind data. The target in the training notebooks is **daily PM2.5 concentration**. For the separate study of air quality index categories, see [AQI classification across Indian cities](https://github.com/AdwaiT-ctrl/aqi-project-portfolio).
+This regression study estimates **daily PM2.5 concentration** from eight weather measurements. It compares linear regression, regularized models, nearest neighbors, decision trees, random forests and XGBoost on the same prediction task.
+
+[Project report](final.pdf) · [Feature analysis](feature-engineering.ipynb) · [XGBoost experiment](xgboost-regressor.ipynb) · [Related AQI classification study](https://github.com/AdwaiT-ctrl/aqi-project-portfolio)
 
 ## Explore the experiments
 
@@ -19,8 +21,8 @@ Can weather measurements explain daily particulate pollution? This project compa
 
 The notebooks expect one row per day and eight weather features. `T`, `TM` and `Tm` capture mean, maximum and minimum temperatures. `H` is humidity, `PP` precipitation, `VV` visibility, and `V` and `VM` wind speed summaries. The response is `PM_2_5`.
 
-## Reproduction status
+## Reading the results
 
-The original [data reference](https://www.kaggle.com/datasets/rohanrao/air-quality-data-in-india) does not supply a ready-to-use copy of the notebook input `data/combined_data/cleaned_data.csv`. The historical hourly files and the built web frontend are absent from this checkout. The notebooks and [project report](final.pdf) document the original experiments.
+The [project report](final.pdf) and saved notebook outputs document the original model comparisons. The regression notebooks read `data/combined_data/cleaned_data.csv`, a local table built from daily weather and hourly PM2.5 readings. The [public air quality dataset](https://www.kaggle.com/datasets/rohanrao/air-quality-data-in-india) provides related city observations with a different schema.
 
-The XGBoost notebook performs its parameter search on the full dataset before scoring the earlier test split. Those scores cannot establish generalization to unseen days. A fresh evaluation should reserve later dates before any model selection. The original pickle files are historical artifacts and are unnecessary for reviewing the analysis.
+The XGBoost search uses the full table for parameter selection. Its reported error describes that experiment and includes rows seen during tuning. The [AQI classification study](https://github.com/AdwaiT-ctrl/aqi-project-portfolio#results-on-later-dates) evaluates a separate target using a chronological holdout.
